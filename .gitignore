@@ -1,0 +1,6 @@
+cache/
+frames_preview/
+renders_cap1/
+renders_out/
+*.mp4
+*.npy

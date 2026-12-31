@@ -1,0 +1,47 @@
+name: Render 3D Documentary Map
+
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: 'Calidad de render (preview = 480p@24fps rápido, master = 1080p@30fps)'
+        required: true
+        default: 'preview'
+        type: choice
+        options:
+          - preview
+          - master
+      scene:
+        description: 'Escena a renderizar (0 = Prólogo)'
+        required: true
+        default: '0'
+        type: string
+
+jobs:
+  render-video:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Install Selenium and FFmpeg
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq ffmpeg
+          pip install --quiet selenium
+
+      - name: Render 3D Map Video (MapLibre + Chrome + FFmpeg)
+        run: |
+          python3 render_selenium.py --mode "${{ inputs.mode }}" --scene "${{ inputs.scene }}" --html cap1_kush.html --out renders_out
+
+      - name: Upload MP4 Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: kush-3d-${{ inputs.mode }}-escena-${{ inputs.scene }}
+          path: renders_out/*.mp4
+          retention-days: 14
