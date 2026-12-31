@@ -1,0 +1,59 @@
+name: Render Prueba Kingsmap Mapa Antiguo (10s)
+
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: 'Calidad (master = 1080p@30fps, preview = 480p@24fps rápido)'
+        required: true
+        default: 'master'
+        type: choice
+        options:
+          - master
+          - preview
+      voice:
+        description: 'Voz de narración (edge-tts, o none para mudo)'
+        required: true
+        default: 'es-ES-AlvaroNeural'
+        type: choice
+        options:
+          - es-ES-AlvaroNeural
+          - es-MX-JorgeNeural
+          - es-CO-GonzaloNeural
+          - es-VE-SebastianNeural
+          - none
+
+jobs:
+  render-kingsmap-antiguo:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Install Selenium, edge-tts and FFmpeg
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq ffmpeg
+          pip install --quiet selenium edge-tts
+
+      - name: Render 10s Kingsmap Antique Map Demo
+        run: |
+          python3 render_kingsmap_antiguo_demo.py \
+            --mode "${{ inputs.mode }}" \
+            --voice "${{ inputs.voice }}" \
+            --html kingsmap_antiguo_demo.html \
+            --out kingsmap_antiguo_out
+
+      - name: Upload Video & Preview Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: kingsmap-antiguo-10s-${{ inputs.mode }}
+          path: |
+            kingsmap_antiguo_out/kingsmap_antiguo_10s_${{ inputs.mode }}.mp4
+            kingsmap_antiguo_out/preview_kingsmap_antiguo.jpg
+          retention-days: 14

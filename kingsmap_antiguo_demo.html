@@ -1,0 +1,1027 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8" />
+<title>Alejandro Magno 334 a. C. — Estilo Kingsmap en Mapa Antiguo (1080p)</title>
+<script src="https://cdn.jsdelivr.net/npm/d3-array@3"></script>
+<script src="https://cdn.jsdelivr.net/npm/d3-geo@3"></script>
+<script src="https://cdn.jsdelivr.net/npm/topojson-client@3"></script>
+<link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@600;700;800&family=Cormorant+Garamond:ital,wght@0,600;0,700;1,600&family=Inter:wght@600;700;800&display=swap" rel="stylesheet" />
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  html, body {
+    width: 1920px;
+    height: 1080px;
+    overflow: hidden;
+    background: #121c22;
+  }
+  canvas {
+    display: block;
+    width: 1920px;
+    height: 1080px;
+  }
+</style>
+</head>
+<body>
+<canvas id="c" width="1920" height="1080"></canvas>
+<script>
+const W = 1920, H = 1080;
+const canvas = document.getElementById('c');
+const ctx = canvas.getContext('2d');
+
+let worldFeatures = [];
+let landFeature = null;
+let macedoniaFeatures = [];
+let persiaFeatures = [];
+let paperPattern = null;
+let hatchPattern = null;
+window.isMapReady = false;
+
+// ISO 3166-1 numeric codes in world-atlas countries-50m.json
+const MACEDONIA_IDS = new Set(['300', '807', '100', '008']); // Greece, North Macedonia, Bulgaria, Albania
+const PERSIA_IDS = new Set(['792']); // Anatolia / Turkey
+
+// Deterministic PRNG for procedural parchment texture (zero jitter between frames)
+function mulberry32(seed) {
+  return function() {
+    let t = seed += 0x6D2B79F5;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+function buildProceduralPatterns() {
+  // 1. Tileable antique parchment grain + subtle fibers
+  const pc = document.createElement('canvas');
+  pc.width = 256;
+  pc.height = 256;
+  const pctx = pc.getContext('2d');
+  const img = pctx.createImageData(256, 256);
+  const rand = mulberry32(334001);
+  for (let i = 0; i < img.data.length; i += 4) {
+    const n = (rand() - 0.5) * 26;
+    const base = 228 + n;
+    img.data[i]     = clamp(base, 190, 250);
+    img.data[i + 1] = clamp(base - 10, 178, 242);
+    img.data[i + 2] = clamp(base - 28, 156, 224);
+    img.data[i + 3] = 255;
+  }
+  pctx.putImageData(img, 0, 0);
+  // Fine paper fibers
+  pctx.strokeStyle = 'rgba(92, 68, 42, 0.08)';
+  pctx.lineWidth = 0.8;
+  for (let i = 0; i < 65; i++) {
+    const x = rand() * 256, y = rand() * 256;
+    const len = 8 + rand() * 22;
+    const ang = rand() * Math.PI * 2;
+    pctx.beginPath();
+    pctx.moveTo(x, y);
+    pctx.lineTo(x + Math.cos(ang) * len, y + Math.sin(ang) * len);
+    pctx.stroke();
+  }
+  // Subtle foxing spots
+  for (let i = 0; i < 24; i++) {
+    const x = rand() * 256, y = rand() * 256, r = 1 + rand() * 3.5;
+    pctx.fillStyle = 'rgba(110, 74, 38, 0.06)';
+    pctx.beginPath();
+    pctx.arc(x, y, r, 0, Math.PI * 2);
+    pctx.fill();
+  }
+  paperPattern = ctx.createPattern(pc, 'repeat');
+
+  // 2. Diagonal contested-zone hatching pattern (antique copperplate style)
+  const hc = document.createElement('canvas');
+  hc.width = 16;
+  hc.height = 16;
+  const hctx = hc.getContext('2d');
+  hctx.strokeStyle = 'rgba(244, 180, 96, 0.24)';
+  hctx.lineWidth = 2;
+  hctx.beginPath();
+  hctx.moveTo(-4, 16); hctx.lineTo(16, -4);
+  hctx.moveTo(4, 20);  hctx.lineTo(20, 4);
+  hctx.stroke();
+  hatchPattern = ctx.createPattern(hc, 'repeat');
+}
+
+function lerp(a, b, t) { return a + (b - a) * t; }
+function clamp(v, lo, hi) { return Math.max(lo, Math.min(hi, v)); }
+function easeInOutCubic(t) {
+  t = clamp(t, 0, 1);
+  return t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
+}
+function easeOutCubic(t) {
+  t = clamp(t, 0, 1);
+  return 1 - Math.pow(1 - t, 3);
+}
+function easeOutBack(t) {
+  t = clamp(t, 0, 1);
+  const c1 = 1.70158, c3 = c1 + 1;
+  return 1 + c3 * Math.pow(t - 1, 3) + c1 * Math.pow(t - 1, 2);
+}
+
+// Campaign route (geographic lon/lat: Macedonia -> Thrace -> Hellespont -> Troy -> Granicus)
+const CAMPAIGN_GEO = [
+  [22.55, 40.72],
+  [23.85, 40.95],
+  [25.25, 40.82],
+  [26.28, 40.28],
+  [26.52, 40.06],
+  [26.92, 40.12],
+  [27.38, 40.22]
+];
+
+function sampleCatmullRom(pts, u) {
+  const n = pts.length - 1;
+  const scaled = clamp(u, 0, 1) * n;
+  const idx = Math.min(n - 1, Math.floor(scaled));
+  const t = scaled - idx;
+  const p0 = pts[Math.max(0, idx - 1)];
+  const p1 = pts[idx];
+  const p2 = pts[Math.min(n, idx + 1)];
+  const p3 = pts[Math.min(n, idx + 2)];
+  const t2 = t * t, t3 = t2 * t;
+  const x = 0.5 * ((2 * p1[0]) + (-p0[0] + p2[0]) * t + (2 * p0[0] - 5 * p1[0] + 4 * p2[0] - p3[0]) * t2 + (-p0[0] + 3 * p1[0] - 3 * p2[0] + p3[0]) * t3);
+  const y = 0.5 * ((2 * p1[1]) + (-p0[1] + p2[1]) * t + (2 * p0[1] - 5 * p1[1] + 4 * p2[1] - p3[1]) * t2 + (-p0[1] + 3 * p1[1] - 3 * p2[1] + p3[1]) * t3);
+  return [x, y];
+}
+
+function drawRoundedRect(x, y, w, h, r) {
+  ctx.beginPath();
+  ctx.moveTo(x + r, y);
+  ctx.lineTo(x + w - r, y);
+  ctx.quadraticCurveTo(x + w, y, x + w, y + r);
+  ctx.lineTo(x + w, y + h - r);
+  ctx.quadraticCurveTo(x + w, y + h, x + w - r, y + h);
+  ctx.lineTo(x + r, y + h);
+  ctx.quadraticCurveTo(x, y + h, x, y + h - r);
+  ctx.lineTo(x, y + r);
+  ctx.quadraticCurveTo(x, y, x + r, y);
+  ctx.closePath();
+}
+
+function drawCompassRose(cx, cy, radius, alpha) {
+  ctx.save();
+  ctx.translate(cx, cy);
+  ctx.globalAlpha = alpha;
+
+  // Faint rhumb lines radiating across the sea
+  ctx.strokeStyle = 'rgba(218, 190, 132, 0.15)';
+  ctx.lineWidth = 1;
+  for (let i = 0; i < 16; i++) {
+    const a = (i * Math.PI) / 8;
+    ctx.beginPath();
+    ctx.moveTo(Math.cos(a) * (radius * 0.4), Math.sin(a) * (radius * 0.4));
+    ctx.lineTo(Math.cos(a) * 1400, Math.sin(a) * 1400);
+    ctx.stroke();
+  }
+
+  // Outer engraved circles
+  ctx.strokeStyle = 'rgba(218, 190, 132, 0.42)';
+  ctx.lineWidth = 1.6;
+  ctx.beginPath(); ctx.arc(0, 0, radius, 0, Math.PI * 2); ctx.stroke();
+  ctx.lineWidth = 0.9;
+  ctx.beginPath(); ctx.arc(0, 0, radius * 0.86, 0, Math.PI * 2); ctx.stroke();
+
+  // 8-point antique star
+  for (let i = 0; i < 8; i++) {
+    const a = (i * Math.PI) / 4 - Math.PI / 2;
+    const isMain = (i % 2 === 0);
+    const len = isMain ? radius * 1.12 : radius * 0.72;
+    const w = isMain ? radius * 0.15 : radius * 0.10;
+    ctx.save();
+    ctx.rotate(a);
+    // Light half
+    ctx.beginPath();
+    ctx.moveTo(len, 0); ctx.lineTo(0, -w); ctx.lineTo(0, 0); ctx.closePath();
+    ctx.fillStyle = 'rgba(232, 204, 146, 0.65)';
+    ctx.fill();
+    // Dark half
+    ctx.beginPath();
+    ctx.moveTo(len, 0); ctx.lineTo(0, w); ctx.lineTo(0, 0); ctx.closePath();
+    ctx.fillStyle = 'rgba(130, 102, 58, 0.65)';
+    ctx.fill();
+    ctx.restore();
+  }
+
+  // Center jewel
+  ctx.beginPath();
+  ctx.arc(0, 0, radius * 0.12, 0, Math.PI * 2);
+  ctx.fillStyle = '#d4af63';
+  ctx.fill();
+  ctx.restore();
+}
+
+function drawDiamondEmblem(cx, cy, size, type) {
+  ctx.save();
+  ctx.translate(cx, cy);
+  ctx.shadowColor = 'rgba(0,0,0,0.65)';
+  ctx.shadowBlur = 10;
+  ctx.shadowOffsetY = 3;
+
+  // Outer gold diamond
+  ctx.beginPath();
+  ctx.moveTo(0, -size); ctx.lineTo(size, 0); ctx.lineTo(0, size); ctx.lineTo(-size, 0);
+  ctx.closePath();
+  ctx.fillStyle = type === 'macedonia' ? '#1c3b5e' : '#6c2419';
+  ctx.fill();
+  ctx.lineWidth = 2.4;
+  ctx.strokeStyle = '#d8b468';
+  ctx.stroke();
+
+  ctx.shadowColor = 'transparent';
+  if (type === 'macedonia') {
+    // Vergina Sun (12 rays)
+    ctx.strokeStyle = '#f3d485';
+    ctx.lineWidth = 1.6;
+    for (let i = 0; i < 12; i++) {
+      const a = (i * Math.PI * 2) / 12;
+      const r1 = size * 0.22;
+      const r2 = (i % 2 === 0) ? size * 0.62 : size * 0.45;
+      ctx.beginPath();
+      ctx.moveTo(Math.cos(a) * r1, Math.sin(a) * r1);
+      ctx.lineTo(Math.cos(a) * r2, Math.sin(a) * r2);
+      ctx.stroke();
+    }
+    ctx.beginPath();
+    ctx.arc(0, 0, size * 0.18, 0, Math.PI * 2);
+    ctx.fillStyle = '#f3d485';
+    ctx.fill();
+  } else {
+    // Stylized Achaemenid emblem
+    ctx.strokeStyle = '#f3d485';
+    ctx.lineWidth = 1.8;
+    ctx.beginPath();
+    ctx.arc(0, 0, size * 0.22, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo(-size * 0.56, -size * 0.08);
+    ctx.quadraticCurveTo(0, -size * 0.32, size * 0.56, -size * 0.08);
+    ctx.moveTo(-size * 0.46, size * 0.10);
+    ctx.quadraticCurveTo(0, -size * 0.05, size * 0.46, size * 0.10);
+    ctx.stroke();
+  }
+  ctx.restore();
+}
+
+function drawTroyMiniature(cx, cy, scaleFactor) {
+  if (scaleFactor <= 0.01) return;
+  ctx.save();
+  ctx.translate(cx, cy);
+  ctx.scale(scaleFactor, scaleFactor);
+
+  // Soft ground shadow
+  ctx.fillStyle = 'rgba(20, 14, 8, 0.48)';
+  ctx.beginPath();
+  ctx.ellipse(4, 18, 66, 30, 0, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Outer stone mound / citadel base
+  ctx.fillStyle = '#c5ae82';
+  ctx.strokeStyle = '#473623';
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.ellipse(0, 8, 56, 26, 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.stroke();
+
+  // Fortified concentric stone wall (isometric ring)
+  ctx.fillStyle = '#d8c59e';
+  ctx.beginPath();
+  ctx.ellipse(0, -2, 46, 20, 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.stroke();
+
+  // Wall depth / shadow band
+  ctx.fillStyle = '#9c845b';
+  ctx.beginPath();
+  ctx.ellipse(0, 4, 46, 20, 0, 0, Math.PI);
+  ctx.lineTo(-46, -2);
+  ctx.ellipse(0, -2, 46, 20, 0, Math.PI, 0, true);
+  ctx.closePath();
+  ctx.fill();
+  ctx.stroke();
+
+  // Inner courtyard
+  ctx.fillStyle = '#e4d4b2';
+  ctx.beginPath();
+  ctx.ellipse(0, -3, 35, 14, 0, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Perimeter watchtowers
+  const towers = [
+    [-42, -4], [-22, 12], [0, 16], [24, 11], [42, -4],
+    [-28, -16], [0, -21], [28, -16]
+  ];
+  for (const [tx, ty] of towers) {
+    ctx.fillStyle = '#cbb489';
+    ctx.strokeStyle = '#453320';
+    ctx.lineWidth = 1.4;
+    ctx.fillRect(tx - 6, ty - 14, 12, 16);
+    ctx.strokeRect(tx - 6, ty - 14, 12, 16);
+    ctx.fillStyle = '#e7d7b8';
+    ctx.fillRect(tx - 7, ty - 17, 14, 4);
+    ctx.strokeRect(tx - 7, ty - 17, 14, 4);
+  }
+
+  // Central Acropolis / Palace of Priam
+  ctx.fillStyle = '#dfd0b0';
+  ctx.strokeStyle = '#453320';
+  ctx.lineWidth = 1.5;
+  ctx.fillRect(-16, -22, 32, 16);
+  ctx.strokeRect(-16, -22, 32, 16);
+  // Terracotta pitched roof
+  ctx.fillStyle = '#a84f34';
+  ctx.beginPath();
+  ctx.moveTo(-19, -22);
+  ctx.lineTo(0, -33);
+  ctx.lineTo(19, -22);
+  ctx.closePath();
+  ctx.fill();
+  ctx.stroke();
+
+  ctx.restore();
+}
+
+function drawPhalanxUnit(cx, cy, alpha) {
+  if (alpha <= 0.01) return;
+  ctx.save();
+  ctx.translate(cx, cy);
+  ctx.globalAlpha = alpha;
+
+  // Ground shadow
+  ctx.fillStyle = 'rgba(18, 12, 6, 0.45)';
+  ctx.beginPath();
+  ctx.ellipse(2, 12, 46, 20, 0, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Macedonian blue banner base ring
+  ctx.strokeStyle = 'rgba(66, 145, 224, 0.9)';
+  ctx.lineWidth = 2.6;
+  ctx.beginPath();
+  ctx.ellipse(0, 10, 40, 17, 0, 0, Math.PI * 2);
+  ctx.stroke();
+
+  // 4 rows x 6 soldiers in isometric phalanx with sarissa pikes
+  for (let row = 0; row < 4; row++) {
+    for (let col = 0; col < 6; col++) {
+      const sx = (col - 2.5) * 11 + (row - 1.5) * 4;
+      const sy = (row - 1.5) * 6.5 - (col - 2.5) * 1.2;
+
+      // Sarissa pike (diagonal bronze spear)
+      ctx.strokeStyle = '#3d2c1c';
+      ctx.lineWidth = 1.25;
+      ctx.beginPath();
+      ctx.moveTo(sx, sy - 3);
+      ctx.lineTo(sx + 10, sy - 23);
+      ctx.stroke();
+      // Spear tip glint
+      ctx.fillStyle = '#f2e2b6';
+      ctx.fillRect(sx + 9, sy - 25, 2.2, 3.2);
+
+      // Tunic / body
+      ctx.fillStyle = '#245282';
+      ctx.fillRect(sx - 2.5, sy - 6, 5, 8);
+
+      // Bronze round shield
+      ctx.fillStyle = '#c89e4c';
+      ctx.strokeStyle = '#3a2714';
+      ctx.lineWidth = 0.8;
+      ctx.beginPath();
+      ctx.arc(sx + 1.5, sy - 2, 3.4, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+
+      // Helmet
+      ctx.fillStyle = '#e6c57a';
+      ctx.beginPath();
+      ctx.arc(sx, sy - 8, 2.4, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+  ctx.restore();
+}
+
+function drawCrossedSwords(cx, cy, tLocal) {
+  if (tLocal <= 0) return;
+  const pop = easeOutBack(clamp(tLocal * 3.2, 0, 1));
+  const pulse = 0.85 + 0.15 * Math.sin(tLocal * Math.PI * 8);
+
+  ctx.save();
+  ctx.translate(cx, cy);
+  ctx.scale(pop, pop);
+
+  // Warm battle glow
+  const g = ctx.createRadialGradient(0, 0, 4, 0, 0, 46 * pulse);
+  g.addColorStop(0, 'rgba(244, 118, 48, 0.78)');
+  g.addColorStop(0.55, 'rgba(196, 56, 30, 0.34)');
+  g.addColorStop(1, 'rgba(196, 56, 30, 0)');
+  ctx.fillStyle = g;
+  ctx.beginPath();
+  ctx.arc(0, 0, 46 * pulse, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Seal badge
+  ctx.fillStyle = '#241510';
+  ctx.strokeStyle = '#e5b864';
+  ctx.lineWidth = 2.6;
+  ctx.beginPath();
+  ctx.arc(0, 0, 21, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.stroke();
+
+  // Two crossed blades
+  for (const dir of [-1, 1]) {
+    ctx.save();
+    ctx.rotate(dir * Math.PI * 0.25);
+    // Blade
+    ctx.fillStyle = '#efe5cf';
+    ctx.strokeStyle = '#473623';
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(0, -15);
+    ctx.lineTo(2.5, 6);
+    ctx.lineTo(-2.5, 6);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    // Crossguard
+    ctx.fillStyle = '#d9ae58';
+    ctx.fillRect(-6, 5, 12, 2.8);
+    // Hilt
+    ctx.fillStyle = '#8b5a2b';
+    ctx.fillRect(-1.8, 7.8, 3.6, 5.5);
+    ctx.restore();
+  }
+  ctx.restore();
+}
+
+function drawAlexanderCard(t) {
+  const cardProgress = easeOutCubic(clamp((t - 0.18) / 0.12, 0, 1));
+  if (cardProgress <= 0.005) return;
+
+  const cx = 250;
+  const cy = 435;
+  const size = 104;
+
+  ctx.save();
+  ctx.globalAlpha = cardProgress;
+  ctx.translate(cx, cy + (1 - cardProgress) * 26);
+
+  // Drop shadow behind diamond portrait
+  ctx.save();
+  ctx.shadowColor = 'rgba(0, 0, 0, 0.72)';
+  ctx.shadowBlur = 24;
+  ctx.shadowOffsetY = 10;
+  ctx.beginPath();
+  ctx.moveTo(0, -size); ctx.lineTo(size, 0); ctx.lineTo(0, size); ctx.lineTo(-size, 0);
+  ctx.closePath();
+  ctx.fillStyle = '#241a13';
+  ctx.fill();
+  ctx.restore();
+
+  // Clipped classical portrait medallion (100% vector engraving style)
+  ctx.save();
+  ctx.beginPath();
+  ctx.moveTo(0, -size + 6); ctx.lineTo(size - 6, 0); ctx.lineTo(0, size - 6); ctx.lineTo(-size + 6, 0);
+  ctx.closePath();
+  ctx.clip();
+
+  // Warm parchment-crimson backdrop inside diamond
+  const bg = ctx.createRadialGradient(0, -14, 12, 0, 0, size);
+  bg.addColorStop(0, '#5a3a26');
+  bg.addColorStop(0.65, '#2f1e15');
+  bg.addColorStop(1, '#1a110c');
+  ctx.fillStyle = bg;
+  ctx.fillRect(-size, -size, size * 2, size * 2);
+
+  // Subtle engraving lines
+  ctx.strokeStyle = 'rgba(224, 192, 130, 0.12)';
+  ctx.lineWidth = 1;
+  for (let y = -size; y <= size; y += 5) {
+    ctx.beginPath(); ctx.moveTo(-size, y); ctx.lineTo(size, y); ctx.stroke();
+  }
+
+  // Classical Alexander Bust (sculpted bronze/gold-lit profile silhouette)
+  // Cloak / armor shoulders
+  const armorGrad = ctx.createLinearGradient(-50, 20, 50, 90);
+  armorGrad.addColorStop(0, '#d8b46a');
+  armorGrad.addColorStop(0.5, '#8c6632');
+  armorGrad.addColorStop(1, '#4b3319');
+  ctx.fillStyle = armorGrad;
+  ctx.beginPath();
+  ctx.moveTo(-64, 96);
+  ctx.quadraticCurveTo(-56, 38, -22, 26);
+  ctx.lineTo(22, 26);
+  ctx.quadraticCurveTo(58, 40, 64, 96);
+  ctx.closePath();
+  ctx.fill();
+
+  // Crimson Macedonian chlamys (cloak drape)
+  ctx.fillStyle = '#8b261d';
+  ctx.beginPath();
+  ctx.moveTo(-54, 96);
+  ctx.quadraticCurveTo(-20, 44, 34, 34);
+  ctx.lineTo(56, 96);
+  ctx.closePath();
+  ctx.fill();
+
+  // Neck
+  ctx.fillStyle = '#c9a372';
+  ctx.fillRect(-13, 8, 26, 26);
+
+  // Head + classical profile
+  const headGrad = ctx.createRadialGradient(-8, -24, 6, 0, -18, 38);
+  headGrad.addColorStop(0, '#f2d9b1');
+  headGrad.addColorStop(0.65, '#cfa776');
+  headGrad.addColorStop(1, '#8c643b');
+  ctx.fillStyle = headGrad;
+  ctx.beginPath();
+  ctx.ellipse(0, -18, 26, 33, 0.05, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Flowing Hellenistic curls (anastole hair)
+  ctx.fillStyle = '#6c4928';
+  ctx.strokeStyle = '#d9b571';
+  ctx.lineWidth = 1.2;
+  ctx.beginPath();
+  ctx.moveTo(-26, -12);
+  ctx.bezierCurveTo(-36, -34, -22, -60, 4, -58);
+  ctx.bezierCurveTo(28, -56, 36, -30, 26, -8);
+  ctx.bezierCurveTo(22, -26, 12, -38, -2, -38);
+  ctx.bezierCurveTo(-16, -38, -20, -24, -26, -12);
+  ctx.closePath();
+  ctx.fill();
+  ctx.stroke();
+
+  // Golden diadem / laurel band
+  ctx.strokeStyle = '#f2cf78';
+  ctx.lineWidth = 3.2;
+  ctx.beginPath();
+  ctx.arc(0, -24, 27, Math.PI * 1.12, Math.PI * 1.88);
+  ctx.stroke();
+
+  // Subtle facial features (classical sculpture shading)
+  ctx.strokeStyle = 'rgba(72, 46, 24, 0.65)';
+  ctx.lineWidth = 1.5;
+  ctx.beginPath();
+  ctx.moveTo(-10, -22); ctx.lineTo(-4, -22); // brow L
+  ctx.moveTo(4, -22);   ctx.lineTo(11, -22); // brow R
+  ctx.moveTo(1, -21);   ctx.lineTo(2, -10);  // nose bridge
+  ctx.moveTo(-6, -1);   ctx.quadraticCurveTo(1, 1, 7, -1); // mouth
+  ctx.stroke();
+
+  ctx.restore();
+
+  // Double antique-gold diamond borders
+  ctx.beginPath();
+  ctx.moveTo(0, -size); ctx.lineTo(size, 0); ctx.lineTo(0, size); ctx.lineTo(-size, 0);
+  ctx.closePath();
+  ctx.lineWidth = 4.2;
+  ctx.strokeStyle = '#d7b264';
+  ctx.stroke();
+
+  ctx.beginPath();
+  ctx.moveTo(0, -size + 8); ctx.lineTo(size - 8, 0); ctx.lineTo(0, size - 8); ctx.lineTo(-size + 8, 0);
+  ctx.closePath();
+  ctx.lineWidth = 1.2;
+  ctx.strokeStyle = 'rgba(246, 224, 166, 0.72)';
+  ctx.stroke();
+
+  // Nameplate pill: "Alejandro Magno"
+  const npW = 236, npH = 40;
+  drawRoundedRect(-npW / 2, size - 6, npW, npH, 20);
+  ctx.fillStyle = 'rgba(26, 20, 15, 0.94)';
+  ctx.fill();
+  ctx.lineWidth = 1.8;
+  ctx.strokeStyle = '#cfa95c';
+  ctx.stroke();
+
+  ctx.fillStyle = '#f5ead2';
+  ctx.font = '700 22px "Cormorant Garamond", Georgia, serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText('Alejandro Magno', 0, size + 14);
+
+  // Animated soldiers counter pill (appears at t = 0.34, climbs to 35 000 by t = 0.56)
+  const cntAppear = easeOutCubic(clamp((t - 0.34) / 0.08, 0, 1));
+  if (cntAppear > 0.01) {
+    const cntVal = Math.round(35000 * easeOutCubic(clamp((t - 0.35) / 0.22, 0, 1)));
+    const formatted = cntVal.toString().replace(/\B(?=(\d{3})+(?!\d))/g, ' ') + ' SOLDADOS';
+    ctx.save();
+    ctx.globalAlpha = cntAppear;
+    const cW = 248, cH = 42;
+    drawRoundedRect(-cW / 2, size + 44, cW, cH, 21);
+    const cg = ctx.createLinearGradient(-cW / 2, size + 44, cW / 2, size + 86);
+    cg.addColorStop(0, '#c89b44');
+    cg.addColorStop(0.5, '#e8c46f');
+    cg.addColorStop(1, '#b98834');
+    ctx.fillStyle = cg;
+    ctx.fill();
+    ctx.lineWidth = 1.6;
+    ctx.strokeStyle = '#3b2814';
+    ctx.stroke();
+
+    ctx.fillStyle = '#20150a';
+    ctx.font = '800 18px "Inter", sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(formatted, 0, size + 65);
+    ctx.restore();
+  }
+
+  ctx.restore();
+}
+
+function drawTopTimeline(t) {
+  const x = 44, y = 36, w = 440, h = 66;
+  ctx.save();
+  ctx.shadowColor = 'rgba(0,0,0,0.55)';
+  ctx.shadowBlur = 16;
+  ctx.shadowOffsetY = 5;
+
+  drawRoundedRect(x, y, w, h, 10);
+  ctx.fillStyle = 'rgba(24, 19, 14, 0.88)';
+  ctx.fill();
+  ctx.lineWidth = 1.6;
+  ctx.strokeStyle = 'rgba(214, 178, 104, 0.78)';
+  ctx.stroke();
+  ctx.shadowColor = 'transparent';
+
+  // Progress track
+  const trackY = y + 23;
+  const x0 = x + 36, x1 = x + w - 36;
+  ctx.strokeStyle = 'rgba(214, 178, 104, 0.28)';
+  ctx.lineWidth = 2.5;
+  ctx.beginPath(); ctx.moveTo(x0, trackY); ctx.lineTo(x1, trackY); ctx.stroke();
+
+  // Animated progress gold bar moving into 334 a. C.
+  const prog = lerp(0.18, 0.50, easeInOutCubic(clamp(t / 0.45, 0, 1)));
+  const activeX = lerp(x0, x1, prog);
+  ctx.strokeStyle = '#e2bc6b';
+  ctx.lineWidth = 3;
+  ctx.beginPath(); ctx.moveTo(x0, trackY); ctx.lineTo(activeX, trackY); ctx.stroke();
+
+  // Nodes: 336 a. C., 334 a. C., 331 a. C.
+  const stops = [
+    { pos: 0.0, label: '336 a. C.', active: false },
+    { pos: 0.5, label: '334 a. C.', active: true },
+    { pos: 1.0, label: '331 a. C.', active: false }
+  ];
+  for (const s of stops) {
+    const sx = lerp(x0, x1, s.pos);
+    if (s.active) {
+      const g = ctx.createRadialGradient(sx, trackY, 2, sx, trackY, 15);
+      g.addColorStop(0, 'rgba(244, 210, 120, 0.95)');
+      g.addColorStop(1, 'rgba(244, 210, 120, 0)');
+      ctx.fillStyle = g;
+      ctx.beginPath(); ctx.arc(sx, trackY, 15, 0, Math.PI * 2); ctx.fill();
+    }
+    ctx.beginPath();
+    ctx.arc(sx, trackY, s.active ? 5.5 : 3.5, 0, Math.PI * 2);
+    ctx.fillStyle = s.active ? '#fae096' : '#9c8353';
+    ctx.fill();
+
+    ctx.font = s.active ? '700 16px "Cinzel", serif' : '600 14px "Cinzel", serif';
+    ctx.fillStyle = s.active ? '#f5e4bc' : 'rgba(220, 200, 165, 0.65)';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(s.label, sx, y + 48);
+  }
+  ctx.restore();
+}
+
+function drawBottomDatePill() {
+  const w = 186, h = 44;
+  const x = (W - w) / 2, y = H - 72;
+  ctx.save();
+  ctx.shadowColor = 'rgba(0,0,0,0.6)';
+  ctx.shadowBlur = 14;
+  ctx.shadowOffsetY = 4;
+
+  drawRoundedRect(x, y, w, h, 22);
+  ctx.fillStyle = 'rgba(24, 19, 14, 0.92)';
+  ctx.fill();
+  ctx.lineWidth = 2;
+  ctx.strokeStyle = '#d7b264';
+  ctx.stroke();
+
+  ctx.shadowColor = 'transparent';
+  ctx.font = '700 20px "Cinzel", serif';
+  ctx.fillStyle = '#f3e3be';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText('334 A. C.', W / 2, y + h / 2 + 1);
+  ctx.restore();
+}
+
+function drawPlacePill(x, y, text, alpha) {
+  if (alpha <= 0.01) return;
+  ctx.save();
+  ctx.globalAlpha = alpha;
+  ctx.font = '700 20px "Cormorant Garamond", Georgia, serif';
+  const tw = ctx.measureText(text).width;
+  const pw = tw + 28, ph = 32;
+  ctx.shadowColor = 'rgba(0,0,0,0.5)';
+  ctx.shadowBlur = 8;
+  ctx.shadowOffsetY = 3;
+
+  drawRoundedRect(x - pw / 2, y - ph / 2, pw, ph, 16);
+  ctx.fillStyle = '#f4ead3';
+  ctx.fill();
+  ctx.lineWidth = 1.6;
+  ctx.strokeStyle = '#6c5234';
+  ctx.stroke();
+
+  ctx.shadowColor = 'transparent';
+  ctx.fillStyle = '#23180f';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(text, x, y + 1);
+  ctx.restore();
+}
+
+window.renderFrame = function(tRaw) {
+  if (!window.isMapReady) return;
+  const t = clamp(tRaw, 0, 1);
+  const e = easeInOutCubic(t);
+
+  // Smooth continuous camera push-in & pan (Aegean -> Hellespont & Troy)
+  const centerLon = lerp(25.35, 26.55, e);
+  const centerLat = lerp(39.95, 40.02, e);
+  const scale = lerp(4700, 6200, e);
+
+  const proj = d3.geoMercator()
+    .center([centerLon, centerLat])
+    .scale(scale)
+    .translate([W * 0.52, H * 0.52]);
+  const path = d3.geoPath(proj, ctx);
+
+  // 1. ANTIQUE DEEP PRUSSIAN-SLATE SEA
+  const seaGrad = ctx.createRadialGradient(W * 0.5, H * 0.5, 160, W * 0.5, H * 0.5, W * 0.78);
+  seaGrad.addColorStop(0, '#223846');
+  seaGrad.addColorStop(0.6, '#172731');
+  seaGrad.addColorStop(1, '#0e181f');
+  ctx.fillStyle = seaGrad;
+  ctx.fillRect(0, 0, W, H);
+
+  // Subtle parchment grain on sea too
+  ctx.save();
+  ctx.globalCompositeOperation = 'overlay';
+  ctx.globalAlpha = 0.14;
+  ctx.fillStyle = paperPattern;
+  ctx.fillRect(0, 0, W, H);
+  ctx.restore();
+
+  // 2. SUBTLE CARTOGRAPHIC GRATICULE + COMPASS ROSE IN AEGEAN
+  ctx.save();
+  ctx.beginPath();
+  path(d3.geoGraticule().step([2, 2])());
+  ctx.strokeStyle = 'rgba(218, 192, 138, 0.11)';
+  ctx.lineWidth = 1;
+  ctx.stroke();
+  ctx.restore();
+
+  const rosePos = proj([24.9, 38.65]);
+  drawCompassRose(rosePos[0], rosePos[1], 72 * (scale / 5000), 0.55);
+
+  // 3. ENGRAVED COASTAL WATER RIPPLES (concentric strokes around landmass)
+  ctx.save();
+  ctx.beginPath();
+  path(landFeature);
+  ctx.strokeStyle = 'rgba(205, 186, 146, 0.10)';
+  ctx.lineWidth = 20;
+  ctx.stroke();
+  ctx.strokeStyle = 'rgba(205, 186, 146, 0.16)';
+  ctx.lineWidth = 10;
+  ctx.stroke();
+  ctx.strokeStyle = 'rgba(220, 198, 152, 0.25)';
+  ctx.lineWidth = 4;
+  ctx.stroke();
+  ctx.restore();
+
+  // 4. BASE ANTIQUE PARCHMENT LANDMASSES
+  ctx.save();
+  ctx.beginPath();
+  path(landFeature);
+  ctx.fillStyle = '#dfd0b0';
+  ctx.fill();
+  ctx.clip();
+
+  // Parchment texture on land
+  ctx.globalCompositeOperation = 'multiply';
+  ctx.globalAlpha = 0.72;
+  ctx.fillStyle = paperPattern;
+  ctx.fillRect(0, 0, W, H);
+  ctx.restore();
+
+  // 5. FACTIONS: TRANSLUCENT HISTORICAL WATERCOLOR WASHES
+  // 5a. Macedonia (Antique Cobalt / Indigo Watercolor)
+  ctx.save();
+  ctx.beginPath();
+  for (const f of macedoniaFeatures) path(f);
+  ctx.clip();
+  ctx.fillStyle = 'rgba(46, 102, 168, 0.68)';
+  ctx.fillRect(0, 0, W, H);
+  ctx.globalCompositeOperation = 'multiply';
+  ctx.globalAlpha = 0.45;
+  ctx.fillStyle = paperPattern;
+  ctx.fillRect(0, 0, W, H);
+  ctx.restore();
+
+  // 5b. Persian Empire (Antique Terracotta / Vermilion Watercolor)
+  ctx.save();
+  ctx.beginPath();
+  for (const f of persiaFeatures) path(f);
+  ctx.clip();
+  ctx.fillStyle = 'rgba(186, 78, 48, 0.68)';
+  ctx.fillRect(0, 0, W, H);
+
+  // Contested western Anatolia hatching (west of lon 27.9)
+  const frontX = proj([27.95, 39.8])[0];
+  ctx.fillStyle = 'rgba(224, 128, 66, 0.26)';
+  ctx.fillRect(0, 0, frontX, H);
+  ctx.fillStyle = hatchPattern;
+  ctx.fillRect(0, 0, frontX, H);
+
+  // Dynamic organic Macedonian conquest wave crossing Hellespont (t = 0.56 -> 1.0)
+  const conq = easeInOutCubic(clamp((t - 0.56) / 0.44, 0, 1));
+  if (conq > 0.005) {
+    const origin = proj([26.32, 40.12]);
+    const maxR = 460 * (scale / 5500);
+    const curR = maxR * conq;
+
+    // Organic lobed conquest front
+    ctx.beginPath();
+    const steps = 64;
+    for (let i = 0; i <= steps; i++) {
+      const ang = (i / steps) * Math.PI * 2;
+      const wobble = 1.0 + 0.14 * Math.sin(ang * 3 + 0.8) + 0.08 * Math.cos(ang * 5 - 0.4);
+      const rx = origin[0] + Math.cos(ang) * curR * wobble;
+      const ry = origin[1] + Math.sin(ang) * curR * 0.86 * wobble;
+      if (i === 0) ctx.moveTo(rx, ry);
+      else ctx.lineTo(rx, ry);
+    }
+    ctx.closePath();
+
+    const cg = ctx.createRadialGradient(origin[0], origin[1], curR * 0.1, origin[0], origin[1], curR * 1.12);
+    cg.addColorStop(0, 'rgba(46, 102, 168, 0.88)');
+    cg.addColorStop(0.82, 'rgba(54, 114, 182, 0.78)');
+    cg.addColorStop(1, 'rgba(54, 114, 182, 0.0)');
+    ctx.fillStyle = cg;
+    ctx.fill();
+
+    // Subtle inked conquest frontline glow
+    ctx.strokeStyle = 'rgba(240, 214, 148, 0.55)';
+    ctx.lineWidth = 2.5;
+    ctx.stroke();
+  }
+
+  ctx.globalCompositeOperation = 'multiply';
+  ctx.globalAlpha = 0.45;
+  ctx.fillStyle = paperPattern;
+  ctx.fillRect(0, 0, W, H);
+  ctx.restore();
+
+  // 6. CRISP ANTIQUE INKED COASTLINES & INTERNAL BORDERS
+  ctx.save();
+  ctx.beginPath();
+  for (const f of worldFeatures) path(f);
+  ctx.strokeStyle = 'rgba(58, 42, 26, 0.34)';
+  ctx.lineWidth = 1.1;
+  ctx.stroke();
+
+  ctx.beginPath();
+  path(landFeature);
+  ctx.strokeStyle = '#382818';
+  ctx.lineWidth = 2.0;
+  ctx.stroke();
+  ctx.restore();
+
+  // 7. EMPIRE LABELS & GOLD DIAMOND EMBLEMS
+  const macPos = proj([22.85, 41.25]);
+  ctx.save();
+  ctx.shadowColor = 'rgba(12, 8, 4, 0.78)';
+  ctx.shadowBlur = 12;
+  ctx.shadowOffsetY = 3;
+  ctx.font = '800 42px "Cinzel", serif';
+  ctx.fillStyle = '#f8f0dc';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText('MACEDONIA', macPos[0], macPos[1]);
+  ctx.restore();
+  drawDiamondEmblem(macPos[0], macPos[1] + 42, 18, 'macedonia');
+
+  const perPos = proj([28.65, 39.25]);
+  ctx.save();
+  ctx.shadowColor = 'rgba(12, 8, 4, 0.78)';
+  ctx.shadowBlur = 12;
+  ctx.shadowOffsetY = 3;
+  ctx.font = '800 44px "Cinzel", serif';
+  ctx.fillStyle = '#f8f0dc';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText('IMPERIO PERSA', perPos[0], perPos[1]);
+  ctx.restore();
+  drawDiamondEmblem(perPos[0], perPos[1] + 44, 18, 'persia');
+
+  // 8. ANIMATED CAMPAIGN ARROW (t = 0.28 -> 0.86)
+  const routePts = CAMPAIGN_GEO.map(p => proj(p));
+  const arrowProg = easeInOutCubic(clamp((t - 0.28) / 0.58, 0, 1));
+  if (arrowProg > 0.01) {
+    const segs = 90;
+    const drawSteps = Math.max(2, Math.floor(segs * arrowProg));
+    const sampled = [];
+    for (let i = 0; i <= drawSteps; i++) {
+      sampled.push(sampleCatmullRom(routePts, (i / segs)));
+    }
+
+    ctx.save();
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+
+    // Dark ink outline shadow
+    ctx.beginPath();
+    sampled.forEach((p, idx) => idx === 0 ? ctx.moveTo(p[0], p[1]) : ctx.lineTo(p[0], p[1]));
+    ctx.strokeStyle = 'rgba(20, 14, 8, 0.78)';
+    ctx.lineWidth = 17;
+    ctx.stroke();
+
+    // Antique gold trim
+    ctx.strokeStyle = '#d9b568';
+    ctx.lineWidth = 12;
+    ctx.stroke();
+
+    // Macedonian indigo core
+    ctx.strokeStyle = '#2d6eb5';
+    ctx.lineWidth = 8.2;
+    ctx.stroke();
+
+    // Arrowhead at tip
+    const tip = sampled[sampled.length - 1];
+    const prev = sampled[Math.max(0, sampled.length - 3)];
+    const ang = Math.atan2(tip[1] - prev[1], tip[0] - prev[0]);
+    ctx.translate(tip[0], tip[1]);
+    ctx.rotate(ang);
+    ctx.beginPath();
+    ctx.moveTo(22, 0);
+    ctx.lineTo(-14, -15);
+    ctx.lineTo(-8, 0);
+    ctx.lineTo(-14, 15);
+    ctx.closePath();
+    ctx.fillStyle = '#2d6eb5';
+    ctx.strokeStyle = '#e7c679';
+    ctx.lineWidth = 2.4;
+    ctx.fill();
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  // 9. TROY ISOMETRIC MINIATURE & PLACE TAGS
+  const hellesPos = proj([26.58, 40.38]);
+  const hellesAlpha = easeOutCubic(clamp((t - 0.36) / 0.10, 0, 1));
+  drawPlacePill(hellesPos[0], hellesPos[1] - 32, 'Helesponto', hellesAlpha);
+
+  const troyPos = proj([26.24, 39.92]);
+  const troyPop = easeOutBack(clamp((t - 0.58) / 0.12, 0, 1));
+  drawTroyMiniature(troyPos[0], troyPos[1], troyPop * 0.95);
+  drawPlacePill(troyPos[0], troyPos[1] + 44, 'Troya', easeOutCubic(clamp((t - 0.62) / 0.10, 0, 1)));
+
+  // 10. MARCHING PHALANX UNIT ALONG ROUTE
+  const armyAlpha = easeOutCubic(clamp((t - 0.34) / 0.08, 0, 1));
+  const armyU = lerp(0.18, 0.90, easeInOutCubic(clamp((t - 0.34) / 0.56, 0, 1)));
+  const armyPos = sampleCatmullRom(routePts, armyU);
+  drawPhalanxUnit(armyPos[0], armyPos[1] - 18, armyAlpha);
+
+  // 11. CROSSED SWORDS BATTLE EMBLEM AT FRONTIER
+  const battlePos = proj([27.38, 40.22]);
+  drawCrossedSwords(battlePos[0], battlePos[1], clamp((t - 0.76) / 0.24, 0, 1));
+
+  // 12. SUBTLE ANTIQUE CINEMATIC VIGNETTE
+  const vig = ctx.createRadialGradient(W * 0.5, H * 0.5, W * 0.34, W * 0.5, H * 0.5, W * 0.66);
+  vig.addColorStop(0, 'rgba(0,0,0,0)');
+  vig.addColorStop(1, 'rgba(12, 8, 4, 0.44)');
+  ctx.fillStyle = vig;
+  ctx.fillRect(0, 0, W, H);
+
+  // 13. KINGSMAP EDITORIAL HUD
+  drawTopTimeline(t);
+  drawAlexanderCard(t);
+  drawBottomDatePill();
+};
+
+buildProceduralPatterns();
+
+fetch('https://cdn.jsdelivr.net/npm/world-atlas@2/countries-50m.json')
+  .then(r => r.json())
+  .then(topo => {
+    worldFeatures = topojson.feature(topo, topo.objects.countries).features;
+    landFeature = topojson.feature(topo, topo.objects.land);
+    macedoniaFeatures = worldFeatures.filter(f => MACEDONIA_IDS.has(String(f.id)));
+    persiaFeatures = worldFeatures.filter(f => PERSIA_IDS.has(String(f.id)));
+    window.isMapReady = true;
+    window.renderFrame(0.82); // Nice default preview frame when opened in browser
+  });
+</script>
+</body>
+</html>
