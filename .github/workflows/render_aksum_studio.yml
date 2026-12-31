@@ -1,0 +1,56 @@
+name: Render Aksum Studio 1080p MP4
+
+on:
+  workflow_dispatch:
+    inputs:
+      html:
+        description: 'Archivo HTML del estudio (ej. aksum_parte4_b5.html)'
+        required: true
+        default: 'aksum_parte4_b5.html'
+        type: string
+      block:
+        description: 'Bloque a renderizar (ej. b5b, b5a)'
+        required: true
+        default: 'b5b'
+        type: string
+      fps:
+        description: 'FPS (30 para Full HD final, 24 para rápido)'
+        required: true
+        default: '30'
+        type: choice
+        options:
+          - '30'
+          - '24'
+
+jobs:
+  render-studio-1080p:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Install Selenium and FFmpeg
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq ffmpeg
+          pip install --quiet selenium
+
+      - name: Render Aksum Studio ${{ inputs.block }} (1080p)
+        run: |
+          python3 render_aksum_studio_gh.py \
+            --html "${{ inputs.html }}" \
+            --block "${{ inputs.block }}" \
+            --fps "${{ inputs.fps }}" \
+            --out studio_mp4_out
+
+      - name: Upload 1080p MP4 Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: aksum-${{ inputs.block }}-1080p
+          path: studio_mp4_out/aksum_${{ inputs.block }}_1080p.mp4
+          retention-days: 14
