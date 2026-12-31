@@ -1,0 +1,312 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>El Reino de Aksum — Bloque 5B (Broadcast 3D)</title>
+<link href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css" rel="stylesheet" />
+<script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
+<link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@600;700;800&family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  html, body, #map {
+    width: 100vw; height: 100vh; overflow: hidden; background: #070b12;
+    font-family: 'Inter', sans-serif; font-variant-numeric: tabular-nums;
+  }
+  .vignette {
+    position: fixed; inset: 0; pointer-events: none; z-index: 5;
+    background:
+      radial-gradient(ellipse at 50% 48%, rgba(0,0,0,0) 45%, rgba(4,7,14,0.72) 100%),
+      linear-gradient(180deg, rgba(5,9,18,0.68) 0%, rgba(0,0,0,0) 24%, rgba(0,0,0,0) 76%, rgba(5,9,18,0.82) 100%);
+  }
+  /* SAFE-ZONE TOP-LEFT HEADER */
+  .hud-header {
+    position: fixed; top: 4.5vh; left: 3.5vw; z-index: 20; max-width: 44vw;
+    padding: 1.4vh 1.6vw; border-radius: 10px;
+    background: linear-gradient(135deg, rgba(7,11,18,0.82), rgba(7,11,18,0.52));
+    border-left: 4px solid #f4c860;
+    backdrop-filter: blur(6px);
+    box-shadow: 0 10px 30px rgba(0,0,0,0.55);
+    transition: opacity 0.35s ease;
+  }
+  .hud-kicker {
+    font-size: 1.55vh; font-weight: 700; letter-spacing: 0.22em;
+    color: #f4c860; text-transform: uppercase; margin-bottom: 0.5vh;
+  }
+  .hud-title {
+    font-family: 'Cinzel', serif; font-size: 3.9vh; font-weight: 800;
+    color: #ffffff; line-height: 1.08; text-shadow: 0 3px 12px rgba(0,0,0,0.9);
+  }
+  .hud-sub {
+    margin-top: 0.7vh; font-size: 1.85vh; font-weight: 500;
+    color: #eef2f7; line-height: 1.3; text-shadow: 0 2px 6px rgba(0,0,0,0.95);
+  }
+  /* SAFE-ZONE RIGHT INFO CARD */
+  .hud-card {
+    position: fixed; top: 4.5vh; right: 3.5vw; z-index: 20; width: 29vw;
+    padding: 1.8vh 1.6vw; border-radius: 10px;
+    background: rgba(8,12,20,0.86);
+    border: 1px solid rgba(244,200,96,0.38);
+    box-shadow: 0 12px 32px rgba(0,0,0,0.65);
+    backdrop-filter: blur(6px);
+    opacity: 0; transform: translateY(8px);
+  }
+  .hud-card-kicker {
+    font-size: 1.35vh; font-weight: 700; letter-spacing: 0.16em;
+    color: #f4c860; text-transform: uppercase; margin-bottom: 1.1vh;
+  }
+  .stat-row { margin-bottom: 1.1vh; }
+  .stat-top {
+    display: flex; justify-content: space-between; align-items: baseline;
+    font-size: 1.65vh; font-weight: 600; color: #f1f5f9; margin-bottom: 0.45vh;
+  }
+  .stat-val { color: #f4c860; font-weight: 800; }
+  .stat-bar-bg {
+    width: 100%; height: 0.85vh; background: rgba(255,255,255,0.14);
+    border-radius: 99px; overflow: hidden;
+  }
+  .stat-bar-fill {
+    height: 100%; border-radius: 99px;
+    background: linear-gradient(90deg, #d97706, #f4c860);
+    width: 0%;
+  }
+  /* SAFE-ZONE BOTTOM TIMELINE (ZERO COLLISIONS) */
+  .timeline-bar {
+    position: fixed; left: 3.5vw; right: 3.5vw; bottom: 3.2vh; z-index: 20;
+    padding: 1.2vh 1.8vw; border-radius: 10px;
+    background: rgba(7,11,18,0.88);
+    border: 1px solid rgba(244,200,96,0.32);
+    box-shadow: 0 10px 28px rgba(0,0,0,0.7);
+  }
+  .tl-nodes {
+    display: flex; justify-content: space-between; align-items: center;
+    gap: 1.2vw; margin-bottom: 0.8vh;
+  }
+  .tl-node {
+    flex: 1; text-align: center; font-size: 1.45vh; font-weight: 600;
+    color: rgba(226,232,240,0.62); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+    padding: 0.35vh 0.6vw; border-radius: 6px;
+  }
+  .tl-node.active {
+    background: #f4c860; color: #0a0f18; font-weight: 800;
+    box-shadow: 0 0 14px rgba(244,200,96,0.55);
+  }
+  .tl-track {
+    width: 100%; height: 0.45vh; background: rgba(255,255,255,0.16);
+    border-radius: 99px; overflow: hidden;
+  }
+  .tl-fill {
+    height: 100%; width: 0%;
+    background: linear-gradient(90deg, #d97706, #f4c860);
+  }
+  .maplibregl-ctrl-logo, .maplibregl-ctrl-attrib { display: none !important; }
+</style>
+</head>
+<body>
+<div id="map"></div>
+<div class="vignette"></div>
+
+<div class="hud-header" id="hudHeader">
+  <div class="hud-kicker" id="hudKicker">BLOQUE 5B · EL COLAPSO SILENCIOSO</div>
+  <div class="hud-title" id="hudTitle">LA PÉRDIDA DEL MAR</div>
+  <div class="hud-sub" id="hudSub">El Califato Omeya rodea el Mar Rojo y el comercio se desplaza al Golfo Pérsico.</div>
+</div>
+
+<div class="hud-card" id="hudCard">
+  <div class="hud-card-kicker" id="cardKicker">INDICADOR HISTÓRICO</div>
+  <div class="stat-row">
+    <div class="stat-top"><span id="stat1Lbl">COMERCIO MAR ROJO (S. VI)</span><span class="stat-val" id="stat1Val">100%</span></div>
+    <div class="stat-bar-bg"><div class="stat-bar-fill" id="stat1Bar"></div></div>
+  </div>
+  <div class="stat-row" style="margin-bottom:0">
+    <div class="stat-top"><span id="stat2Lbl">COMERCIO MAR ROJO (S. VIII)</span><span class="stat-val" id="stat2Val">15%</span></div>
+    <div class="stat-bar-bg"><div class="stat-bar-fill" id="stat2Bar" style="background:linear-gradient(90deg,#b91c1c,#ef4444)"></div></div>
+  </div>
+</div>
+
+<div class="timeline-bar">
+  <div class="tl-nodes">
+    <div class="tl-node" id="tl0">640–702 · CALIFATO</div>
+    <div class="tl-node" id="tl1">S. VII · FIN MONEDA</div>
+    <div class="tl-node" id="tl2">S. X · GUDIT / ZAGWE</div>
+    <div class="tl-node" id="tl3">EL OLVIDO</div>
+  </div>
+  <div class="tl-track"><div class="tl-fill" id="tlFill"></div></div>
+</div>
+
+<script>
+window.isMapReady = false;
+
+const map = new maplibregl.Map({
+  container: 'map',
+  style: {
+    version: 8,
+    sources: {
+      esri: {
+        type: 'raster',
+        tiles: ['https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}'],
+        tileSize: 256
+      }
+    },
+    layers: [{ id: 'esri-sat', type: 'raster', source: 'esri', paint: { 'raster-brightness-max': 0.88, 'raster-contrast': 0.15, 'raster-saturation': -0.15 } }]
+  },
+  center: [42.0, 18.0],
+  zoom: 4.3,
+  pitch: 44,
+  bearing: -10,
+  interactive: false,
+  attributionControl: false
+});
+
+const CALIPHATE_POLY = {
+  type: 'Feature',
+  geometry: {
+    type: 'Polygon',
+    coordinates: [[[25.0,31.5],[36.0,36.5],[48.5,35.5],[58.0,23.5],[52.0,15.5],[43.5,12.8],[39.5,21.5],[34.5,28.0],[32.5,22.0],[25.0,22.0],[25.0,31.5]]]
+  }
+};
+
+const ROUTE_PERSIAN = {
+  type: 'Feature',
+  geometry: {
+    type: 'LineString',
+    coordinates: [[68.0, 18.0], [60.0, 22.5], [56.3, 26.2], [51.0, 28.5], [48.0, 30.0]]
+  }
+};
+
+const ROUTE_ZAGWE = {
+  type: 'Feature',
+  geometry: {
+    type: 'LineString',
+    coordinates: [[38.72, 14.13], [38.90, 13.10], [39.04, 12.03]]
+  }
+};
+
+const CITIES = {
+  type: 'FeatureCollection',
+  features: [
+    { type: 'Feature', properties: { name: 'AKSUM', kind: 'aksum' }, geometry: { type: 'Point', coordinates: [38.72, 14.13] } },
+    { type: 'Feature', properties: { name: 'ADULIS', kind: 'port' }, geometry: { type: 'Point', coordinates: [39.66, 15.26] } },
+    { type: 'Feature', properties: { name: 'ISLAS DAHLAK (702)', kind: 'danger' }, geometry: { type: 'Point', coordinates: [40.15, 15.72] } },
+    { type: 'Feature', properties: { name: 'LALIBELA', kind: 'aksum' }, geometry: { type: 'Point', coordinates: [39.04, 12.03] } },
+    { type: 'Feature', properties: { name: 'GOLFO PÉRSICO', kind: 'gold' }, geometry: { type: 'Point', coordinates: [51.5, 26.8] } },
+    { type: 'Feature', properties: { name: 'ROMA', kind: 'west' }, geometry: { type: 'Point', coordinates: [12.49, 41.90] } },
+    { type: 'Feature', properties: { name: 'ATENAS', kind: 'west' }, geometry: { type: 'Point', coordinates: [23.72, 37.98] } }
+  ]
+};
+
+map.on('load', () => {
+  map.addSource('caliphate', { type: 'geojson', data: CALIPHATE_POLY });
+  map.addLayer({ id: 'cal-fill', type: 'fill', source: 'caliphate', paint: { 'fill-color': '#16a34a', 'fill-opacity': 0.0 } });
+  map.addLayer({ id: 'cal-line', type: 'line', source: 'caliphate', paint: { 'line-color': '#4ade80', 'line-width': 2.5, 'line-opacity': 0.0 } });
+
+  map.addSource('route-gp', { type: 'geojson', data: ROUTE_PERSIAN });
+  map.addLayer({ id: 'gp-line', type: 'line', source: 'route-gp', paint: { 'line-color': '#f4c860', 'line-width': 4, 'line-dasharray': [2, 1.5], 'line-opacity': 0.0 } });
+
+  map.addSource('route-zagwe', { type: 'geojson', data: ROUTE_ZAGWE });
+  map.addLayer({ id: 'zagwe-line', type: 'line', source: 'route-zagwe', paint: { 'line-color': '#f4c860', 'line-width': 4.5, 'line-opacity': 0.0 } });
+
+  map.addSource('cities', { type: 'geojson', data: CITIES });
+  map.addLayer({
+    id: 'city-dots', type: 'circle', source: 'cities',
+    paint: {
+      'circle-radius': ['case', ['==', ['get', 'kind'], 'danger'], 7, 6],
+      'circle-color': ['case', ['==', ['get', 'kind'], 'danger'], '#ef4444', '#f4c860'],
+      'circle-stroke-color': '#070b12', 'circle-stroke-width': 2.2
+    }
+  });
+  map.addLayer({
+    id: 'city-labels', type: 'symbol', source: 'cities',
+    layout: {
+      'text-field': ['get', 'name'],
+      'text-size': 13,
+      'text-offset': [0, 1.3],
+      'text-anchor': 'top',
+      'text-allow-overlap': false
+    },
+    paint: { 'text-color': '#ffffff', 'text-halo-color': '#070b12', 'text-halo-width': 2.2 }
+  });
+
+  window.isMapReady = true;
+});
+
+function lerp(a, b, t) { return a + (b - a) * t; }
+function ease(t) { return t < 0.5 ? 2*t*t : 1 - Math.pow(-2*t + 2, 2)/2; }
+
+const SCENES = [
+  {
+    kicker: 'SIGLOS VII–VIII · EL CERCO DEL MAR ROJO',
+    title: 'LA PÉRDIDA DEL MAR',
+    sub: 'El Califato Omeya rodea el Mar Rojo, ocupa las islas Dahlak (702) y Adulis queda abandonada.',
+    cam0: { center: [44.5, 22.0], zoom: 3.9, pitch: 44, bearing: -8 },
+    cam1: { center: [41.5, 17.5], zoom: 5.0, pitch: 52, bearing: 6 },
+    card: { kicker: 'COMERCIO MARÍTIMO', s1: ['MAR ROJO (SIGLO VI)', '100%', 100], s2: ['MAR ROJO (SIGLO VIII)', '15%', 15] }
+  },
+  {
+    kicker: 'SIGLO VII–IX · CRISIS ECONÓMICA Y ECOLÓGICA',
+    title: 'EL REINO DE MONTAÑA',
+    sub: 'Sin oro extranjero ni bosques, Aksum deja de acuñar moneda y la corte se repliega al sur.',
+    cam0: { center: [39.0, 14.3], zoom: 6.2, pitch: 55, bearing: -14 },
+    cam1: { center: [38.8, 13.5], zoom: 6.8, pitch: 58, bearing: 4 },
+    card: { kicker: 'ECONOMÍA Y SUELOS', s1: ['ACUÑACIÓN DE ORO', '0%', 8], s2: ['EROSIÓN DEL ALTIPLANO', 'CRÍTICA', 92] }
+  },
+  {
+    kicker: 'SIGLO X · REINA GUDIT Y DINASTÍA ZAGWE',
+    title: 'DE AKSUM A LALIBELA',
+    sub: 'Tras el saqueo legendario de Gudit, el poder pasa a los Zagwe y sus iglesias en roca.',
+    cam0: { center: [38.8, 13.9], zoom: 6.4, pitch: 52, bearing: 8 },
+    cam1: { center: [39.0, 12.2], zoom: 7.0, pitch: 56, bearing: -6 },
+    card: { kicker: 'TRASLADO DEL PODER', s1: ['AKSUM (NORTE)', 'DECLIVE', 20], s2: ['LALIBELA (ZAGWE)', 'NUEVO CENTRO', 88] }
+  },
+  {
+    kicker: 'EL OLVIDO EN OCCIDENTE',
+    title: 'LA SUPERPOTENCIA OLVIDADA',
+    sub: 'Aislada del Mediterráneo, África subsahariana quedó fuera de las crónicas europeas.',
+    cam0: { center: [36.0, 22.0], zoom: 3.6, pitch: 42, bearing: -6 },
+    cam1: { center: [28.0, 27.0], zoom: 3.1, pitch: 35, bearing: 0 },
+    card: { kicker: 'MEMORIA HISTÓRICA', s1: ['ROMA Y GRECIA', 'PROTAGONISTAS', 100], s2: ['REINO DE AKSUM', 'OLVIDADO', 12] }
+  }
+];
+
+window.setSceneProgress = function(sceneIdx, tRaw) {
+  const s = SCENES[sceneIdx] || SCENES[0];
+  const t = Math.max(0, Math.min(1, tRaw));
+  const e = ease(t);
+
+  document.getElementById('hudKicker').textContent = s.kicker;
+  document.getElementById('hudTitle').textContent = s.title;
+  document.getElementById('hudSub').textContent = s.sub;
+
+  const card = document.getElementById('hudCard');
+  const cardIn = Math.min(1, Math.max(0, (t - 0.12) / 0.18));
+  card.style.opacity = String(cardIn);
+  card.style.transform = `translateY(${(1 - cardIn) * 10}px)`;
+  document.getElementById('cardKicker').textContent = s.card.kicker;
+  document.getElementById('stat1Lbl').textContent = s.card.s1[0];
+  document.getElementById('stat1Val').textContent = s.card.s1[1];
+  document.getElementById('stat1Bar').style.width = `${s.card.s1[2] * cardIn}%`;
+  document.getElementById('stat2Lbl').textContent = s.card.s2[0];
+  document.getElementById('stat2Val').textContent = s.card.s2[1];
+  document.getElementById('stat2Bar').style.width = `${s.card.s2[2] * cardIn}%`;
+
+  for (let i = 0; i < 4; i++) {
+    document.getElementById('tl' + i).classList.toggle('active', i === sceneIdx);
+  }
+  document.getElementById('tlFill').style.width = `${((sceneIdx + t) / 4) * 100}%`;
+
+  if (window.isMapReady) {
+    map.jumpTo({
+      center: [lerp(s.cam0.center[0], s.cam1.center[0], e), lerp(s.cam0.center[1], s.cam1.center[1], e)],
+      zoom: lerp(s.cam0.zoom, s.cam1.zoom, e),
+      pitch: lerp(s.cam0.pitch, s.cam1.pitch, e),
+      bearing: lerp(s.cam0.bearing, s.cam1.bearing, e)
+    });
+    map.setPaintProperty('cal-fill', 'fill-opacity', sceneIdx === 0 ? 0.34 * Math.min(1, t * 2.2) : 0.0);
+    map.setPaintProperty('cal-line', 'line-opacity', sceneIdx === 0 ? 0.85 * Math.min(1, t * 2.2) : 0.0);
+    map.setPaintProperty('gp-line', 'line-opacity', sceneIdx === 0 ? 0.92 * Math.min(1, Math.max(0, (t - 0.25) * 2.5)) : 0.0);
+    map.setPaintProperty('zagwe-line', 'line-opacity', (sceneIdx === 1 || sceneIdx === 2) ? 0.95 * Math.min(1, t * 2.0) : 0.0);
+  }
+};
+</script>
+</body>
+</html>

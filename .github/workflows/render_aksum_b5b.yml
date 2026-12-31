@@ -1,0 +1,94 @@
+name: Render Aksum 5B 3D (480p)
+
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: 'Calidad de render (preview = 480p@24fps rápido, master = 1080p@30fps)'
+        required: true
+        default: 'preview'
+        type: choice
+        options:
+          - preview
+          - master
+      voice:
+        description: 'Voz neuronal de Microsoft (edge-tts)'
+        required: true
+        default: 'es-MX-JorgeNeural'
+        type: choice
+        options:
+          - es-MX-JorgeNeural
+          - es-CO-GonzaloNeural
+          - es-VE-SebastianNeural
+          - es-ES-AlvaroNeural
+
+jobs:
+  render-scene:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        scene: [0, 1, 2, 3]
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Install Selenium, edge-tts and FFmpeg
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq ffmpeg
+          pip install --quiet selenium edge-tts
+
+      - name: Render Aksum 5B Scene ${{ matrix.scene }}
+        run: |
+          python3 render_selenium.py \
+            --mode "${{ inputs.mode }}" \
+            --scene "${{ matrix.scene }}" \
+            --voice "${{ inputs.voice }}" \
+            --html aksum_b5b_3d.html \
+            --script guion_aksum_b5b.json \
+            --out renders_out
+
+      - name: Upload Scene Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: aksum-scene-${{ matrix.scene }}
+          path: renders_out/bloque1_escena_${{ matrix.scene }}.mp4
+          retention-days: 3
+
+  merge-aksum-5b:
+    needs: render-scene
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download all rendered scenes
+        uses: actions/download-artifact@v4
+        with:
+          pattern: aksum-scene-*
+          path: scenes_dl
+          merge-multiple: true
+
+      - name: Install FFmpeg
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg
+
+      - name: Concatenate into Final Aksum 5B MP4
+        run: |
+          ls -lh scenes_dl
+          printf "file '%s'\n" \
+            "$PWD/scenes_dl/bloque1_escena_0.mp4" \
+            "$PWD/scenes_dl/bloque1_escena_1.mp4" \
+            "$PWD/scenes_dl/bloque1_escena_2.mp4" \
+            "$PWD/scenes_dl/bloque1_escena_3.mp4" > concat.txt
+          ffmpeg -y -f concat -safe 0 -i concat.txt -c copy -movflags +faststart "aksum_b5b_3d_${{ inputs.mode }}.mp4"
+          ls -lh "aksum_b5b_3d_${{ inputs.mode }}.mp4"
+
+      - name: Upload Final Aksum 5B MP4
+        uses: actions/upload-artifact@v4
+        with:
+          name: aksum-b5b-3d-${{ inputs.mode }}
+          path: aksum_b5b_3d_${{ inputs.mode }}.mp4
+          retention-days: 14
