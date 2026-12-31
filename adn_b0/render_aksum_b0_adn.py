@@ -130,7 +130,7 @@ def render_single_frame(f_idx):
         cy = kit.lerp(0.58, 0.64, u)
         span = kit.lerp(0.78, 0.68, u)
 
-    frame_bgr = kit.sample_clamped_map(_SAT, cx, cy, span, W, H)
+    frame_bgr, _ = kit.sample_clamped_map(_SAT, cx, cy, span, W, H)
 
     # Dark cinematic vignette
     ys, xs = np.ogrid[:H, :W]
@@ -226,7 +226,7 @@ def render_single_frame(f_idx):
         kit.draw_gradient_number(ui, W // 2, 410, "AKSUM", kit.get_font("serif_bold", 124), palette="gold", alpha=al)
         kit.draw_editorial_banner(ui, W // 2, 590, "LA CUARTA SUPERPOTENCIA DEL MUNDO ANTIGUO", font_size=30, alpha=kit.clamp((t - 76.0) / 1.0, 0.0, 1.0))
 
-    return cv2.cvtColor(np.array(ui), cv2.COLOR_RGBA2BGR)
+    return np.array(ui.convert("RGB"))
 
 def _render_segment(args):
     seg_idx, f0, f1 = args
