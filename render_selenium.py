@@ -39,7 +39,7 @@ def render_scene(driver, scene_obj, fps, out_dir, voice):
     for f in range(n_frames):
         t = f / max(1, n_frames - 1)
         driver.execute_script("window.setSceneProgress(arguments[0], arguments[1]);", s_idx, t)
-        time.sleep(0.45 if f == 0 else 0.04)
+        time.sleep(2.2 if f == 0 else 0.08)
         driver.save_screenshot(os.path.join(frames_dir, f"frame_{f:04d}.png"))
 
     # 3. Mux video + normalized voiceover (peak <= -2.0 dB) with smooth fade in/out
