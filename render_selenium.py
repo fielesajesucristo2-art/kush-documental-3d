@@ -33,6 +33,7 @@ def render_scene(driver, scene_idx, fps, duration_s, out_dir):
     subprocess.run([
         "ffmpeg", "-y", "-framerate", str(fps),
         "-i", os.path.join(frames_dir, "frame_%04d.png"),
+        "-vf", "scale=trunc(iw/2)*2:trunc(ih/2)*2",
         "-c:v", "libx264", "-pix_fmt", "yuv420p", "-crf", "19",
         "-movflags", "+faststart", out_mp4
     ], check=True)
