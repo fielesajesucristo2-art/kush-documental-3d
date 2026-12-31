@@ -130,7 +130,7 @@ def render_single_frame(f_idx):
         cy = kit.lerp(0.58, 0.64, u)
         span = kit.lerp(0.78, 0.68, u)
 
-    frame_bgr, _ = kit.sample_clamped_map(_SAT, cx, cy, span, W, H)
+    frame_bgr = kit.sample_clamped_map(_SAT, cx, cy, span, W, H)[0]
 
     # Dark cinematic vignette
     ys, xs = np.ogrid[:H, :W]
