@@ -90,10 +90,10 @@ def _init_worker():
     _ROUTE = np.load(ROUTE_PATH)
     _PANEL = kit.build_kintsugi_urushi_panel(w=1260, h=520, seed=77)
     _MEDALLIONS = [
-        kit.make_bronze_medallion(None, "I",   "ORO",    "MONEDA PROPIA",   (236, 194, 78), size=210),
-        kit.make_bronze_medallion(None, "II",  "+30m",   "ESTELAS GRANITO", (224, 172, 72), size=210),
-        kit.make_bronze_medallion(None, "III", "GE'EZ",  "ESCRITURA VIVA",  (212, 160, 68), size=210),
-        kit.make_bronze_medallion(None, "IV",  "S. IV",  "ESTADO CRISTIANO",(236, 194, 78), size=210),
+        kit.make_bronze_medallion(None, "I",   "ORO",    "MONEDA PROPIA",    (236, 194, 78), radius=105),
+        kit.make_bronze_medallion(None, "II",  "+30m",   "ESTELAS GRANITO",  (224, 172, 72), radius=105),
+        kit.make_bronze_medallion(None, "III", "GE'EZ",  "ESCRITURA VIVA",   (212, 160, 68), radius=105),
+        kit.make_bronze_medallion(None, "IV",  "S. IV",  "ESTADO CRISTIANO", (236, 194, 78), radius=105),
     ]
 
 def _map_to_screen(fx, fy, cx, cy, span, mh, mw):
