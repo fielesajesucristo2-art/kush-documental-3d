@@ -12,10 +12,20 @@ on:
           - preview
           - master
       scene:
-        description: 'Escena a renderizar (0 = Prólogo)'
+        description: 'Escena a renderizar (-1 = Bloque 1 completo, o 0..3 individual)'
         required: true
-        default: '0'
+        default: '-1'
         type: string
+      voice:
+        description: 'Voz neuronal de Microsoft (edge-tts)'
+        required: true
+        default: 'es-MX-JorgeNeural'
+        type: choice
+        options:
+          - es-MX-JorgeNeural
+          - es-CO-GonzaloNeural
+          - es-VE-SebastianNeural
+          - es-ES-AlvaroNeural
 
 jobs:
   render-video:
@@ -29,19 +39,34 @@ jobs:
         with:
           python-version: '3.11'
 
-      - name: Install Selenium and FFmpeg
+      - name: Install Selenium, edge-tts and FFmpeg
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y -qq ffmpeg
-          pip install --quiet selenium
+          pip install --quiet selenium edge-tts
 
-      - name: Render 3D Map Video (MapLibre + Chrome + FFmpeg)
+      - name: Render Block 1 (MapLibre 3D + Microsoft Neural Voice + FFmpeg)
         run: |
-          python3 render_selenium.py --mode "${{ inputs.mode }}" --scene "${{ inputs.scene }}" --html cap1_kush.html --out renders_out
+          python3 render_selenium.py \
+            --mode "${{ inputs.mode }}" \
+            --scene "${{ inputs.scene }}" \
+            --voice "${{ inputs.voice }}" \
+            --html cap1_kush.html \
+            --script guion_bloque1.json \
+            --out renders_out
 
       - name: Upload MP4 Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: kush-3d-${{ inputs.mode }}-escena-${{ inputs.scene }}
-          path: renders_out/*.mp4
+          name: kush-bloque1-${{ inputs.mode }}
+          path: renders_out/bloque1_kush_*.mp4
+          if-no-files-found: warn
+          retention-days: 14
+
+      - name: Upload Individual Scenes (fallback if single scene)
+        if: inputs.scene != '-1'
+        uses: actions/upload-artifact@v4
+        with:
+          name: kush-escena-${{ inputs.scene }}-${{ inputs.mode }}
+          path: renders_out/bloque1_escena_*.mp4
           retention-days: 14

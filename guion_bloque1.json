@@ -1,0 +1,26 @@
+[
+  {
+    "scene": 0,
+    "id": "prologo",
+    "title": "Prólogo — El Imperio de las Pirámides",
+    "text": "Si alguien te pregunta dónde está la mayor concentración de pirámides del mundo antiguo, probablemente pensarías de inmediato en Egipto. Pero esa respuesta sería incorrecta. Mil kilómetros al sur, en el corazón del desierto de Sudán, se alzan más de doscientas pirámides reales. Más del doble que en todo Egipto. Pertenecen a una civilización que no solo rivalizó con los faraones durante más de dos mil años, sino que llegó a conquistarlos y gobernar todo el valle del Nilo. Esta es la historia del Reino de Kush."
+  },
+  {
+    "scene": 1,
+    "id": "cataratas",
+    "title": "Geografía — Las Seis Cataratas y el Oro de Nubia",
+    "text": "Para entender por qué Kush pudo convertirse en una potencia, hay que mirar el relieve de su territorio. Al sur de Aswán, afloramientos de granito rompen la corriente del Nilo en seis grandes zonas de rápidos: las seis cataratas. Para los barcos egipcios eran una pesadilla logística; para los kushitas, una muralla natural. Y detrás de esa muralla se escondía lo que Egipto más codiciaba: oro. De hecho, la palabra egipcia para oro era nub, de donde proviene el nombre de Nubia. Quien controlaba este corredor, controlaba la riqueza del continente."
+  },
+  {
+    "scene": 2,
+    "id": "kerma",
+    "title": "Kerma — El Primer Reino (2500 a. C.)",
+    "text": "Mucho antes de las pirámides de Meroe, hacia el año dos mil quinientos antes de Cristo, floreció la primera gran capital de Kush: Kerma. Lejos de ser un simple puesto comercial, Kerma era una ciudad amurallada con templos monumentales de adobe, cerámica tan fina como la cáscara de un huevo y un ejército temido por los propios faraones, famoso por sus arqueros de precisión. Cuando Egipto se debilitó, los reyes de Kerma marcharon hacia el norte y saquearon templos del Alto Egipto, llevándose estatuas reales como trofeos."
+  },
+  {
+    "scene": 3,
+    "id": "jebel_barkal",
+    "title": "La Conquista Egipcia y Jebel Barkal",
+    "text": "Egipto no olvidó aquella humillación. Hacia el año mil quinientos antes de Cristo, los faraones del Imperio Nuevo contraatacaron, destruyeron Kerma y anexaron Nubia durante casi quinientos años. Construyeron templos al dios Amón en la montaña sagrada de Jebel Barkal, en Napata, buscando asimilar a la población local. Pero cometieron un error de cálculo histórico. Cuando Egipto comenzó a desmoronarse en guerras internas, a la sombra de Jebel Barkal estaba naciendo un nuevo reino kushita, listo para reclamar el trono de los faraones."
+  }
+]
