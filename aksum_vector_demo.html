@@ -1,0 +1,239 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8" />
+<title>Aksum — Demo Motor Vectorial 1080p</title>
+<script src="https://cdn.jsdelivr.net/npm/d3-array@3"></script>
+<script src="https://cdn.jsdelivr.net/npm/d3-geo@3"></script>
+<script src="https://cdn.jsdelivr.net/npm/topojson-client@3"></script>
+<link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@700;800&family=Inter:wght@500;700;800&display=swap" rel="stylesheet" />
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  html, body { width: 1920px; height: 1080px; overflow: hidden; background: #07111d; }
+  canvas { display: block; width: 1920px; height: 1080px; }
+</style>
+</head>
+<body>
+<canvas id="c" width="1920" height="1080"></canvas>
+<script>
+const W = 1920, H = 1080;
+const canvas = document.getElementById('c');
+const ctx = canvas.getContext('2d');
+
+let worldFeatures = [];
+let landFeature = null;
+window.isVectorReady = false;
+
+// ISO 3166-1 numeric codes in world-atlas countries-50m.json
+const AKSUM_IDS = new Set(['231', '232']); // Ethiopia, Eritrea
+const CALIPHATE_IDS = new Set(['818', '682', '887', '512', '784', '634', '414', '400', '760', '368', '275', '376']); // Egypt, Saudi, Yemen, Oman, UAE, Qatar, Kuwait, Jordan, Syria, Iraq, etc.
+
+fetch('https://cdn.jsdelivr.net/npm/world-atlas@2/countries-50m.json')
+  .then(r => r.json())
+  .then(topo => {
+    worldFeatures = topojson.feature(topo, topo.objects.countries).features;
+    landFeature = topojson.feature(topo, topo.objects.land);
+    window.isVectorReady = true;
+    window.renderFrame(0);
+  });
+
+function lerp(a, b, t) { return a + (b - a) * t; }
+function ease(t) { return t < 0.5 ? 4*t*t*t : 1 - Math.pow(-2*t + 2, 3) / 2; }
+function clamp(v, lo, hi) { return Math.max(lo, Math.min(hi, v)); }
+
+const ROUTE_GP = [[63.5, 19.0], [59.5, 22.8], [56.3, 26.2], [51.8, 27.5], [48.5, 29.8]];
+const CITIES = [
+  { name: 'AKSUM',              lon: 38.72, lat: 14.13, color: '#f4c860', appear: 0.08, dx: -16, dy: 28 },
+  { name: 'ADULIS',             lon: 39.66, lat: 15.26, color: '#f4c860', appear: 0.16, dx: 18,  dy: 6  },
+  { name: 'ISLAS DAHLAK (702)', lon: 40.15, lat: 15.72, color: '#ef4444', appear: 0.45, dx: 20,  dy: -16 },
+  { name: 'GOLFO PÉRSICO',      lon: 51.80, lat: 26.80, color: '#38bdf8', appear: 0.55, dx: 18,  dy: -12 }
+];
+
+window.renderFrame = function(tRaw) {
+  if (!window.isVectorReady) return;
+  const t = clamp(tRaw, 0, 1);
+  const e = ease(t);
+
+  // Smooth deterministic camera: pans & zooms gently over the Red Sea & Arabia
+  const centerLon = lerp(45.0, 42.5, e);
+  const centerLat = lerp(22.0, 18.8, e);
+  const scale = lerp(1750, 2450, e);
+
+  const proj = d3.geoMercator()
+    .center([centerLon, centerLat])
+    .scale(scale)
+    .translate([W * 0.52, H * 0.54]);
+  const path = d3.geoPath(proj, ctx);
+
+  // 1. Deep ocean background
+  const bg = ctx.createRadialGradient(W * 0.5, H * 0.5, 120, W * 0.5, H * 0.5, W * 0.72);
+  bg.addColorStop(0, '#0f2338');
+  bg.addColorStop(1, '#060e18');
+  ctx.fillStyle = bg;
+  ctx.fillRect(0, 0, W, H);
+
+  // 2. Subtle cartographic graticule
+  ctx.save();
+  ctx.beginPath();
+  path(d3.geoGraticule().step([5, 5])());
+  ctx.strokeStyle = 'rgba(148, 185, 220, 0.08)';
+  ctx.lineWidth = 1;
+  ctx.stroke();
+  ctx.restore();
+
+  // 3. Base continents (crisp dark slate-sepia)
+  ctx.save();
+  ctx.beginPath();
+  path(landFeature);
+  ctx.fillStyle = '#1b2636';
+  ctx.fill();
+  ctx.strokeStyle = 'rgba(148, 185, 220, 0.28)';
+  ctx.lineWidth = 1.4;
+  ctx.stroke();
+  ctx.restore();
+
+  // 4. Subtle country borders
+  ctx.save();
+  ctx.beginPath();
+  for (const f of worldFeatures) path(f);
+  ctx.strokeStyle = 'rgba(148, 185, 220, 0.14)';
+  ctx.lineWidth = 1;
+  ctx.stroke();
+  ctx.restore();
+
+  // 5. Highlight Caliphate (Arabia + Egypt) with smooth fade + real borders
+  const calAlpha = clamp((t - 0.12) / 0.22, 0, 1);
+  if (calAlpha > 0) {
+    ctx.save();
+    ctx.shadowColor = 'rgba(34, 197, 94, 0.75)';
+    ctx.shadowBlur = 22;
+    ctx.beginPath();
+    for (const f of worldFeatures) {
+      if (CALIPHATE_IDS.has(String(f.id))) path(f);
+    }
+    ctx.fillStyle = `rgba(22, 163, 74, ${0.34 * calAlpha})`;
+    ctx.fill();
+    ctx.strokeStyle = `rgba(134, 239, 172, ${0.88 * calAlpha})`;
+    ctx.lineWidth = 2.4;
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  // 6. Highlight Aksum (Ethiopia + Eritrea) with golden multi-layer glow
+  const akAlpha = clamp(t / 0.15, 0, 1);
+  if (akAlpha > 0) {
+    ctx.save();
+    ctx.shadowColor = 'rgba(244, 200, 96, 0.90)';
+    ctx.shadowBlur = 26;
+    ctx.beginPath();
+    for (const f of worldFeatures) {
+      if (AKSUM_IDS.has(String(f.id))) path(f);
+    }
+    ctx.fillStyle = `rgba(244, 200, 96, ${0.36 * akAlpha})`;
+    ctx.fill();
+    ctx.strokeStyle = `rgba(255, 245, 200, ${0.95 * akAlpha})`;
+    ctx.lineWidth = 2.8;
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  // 7. Progressive animated trade route to Persian Gulf
+  const rtProg = clamp((t - 0.30) / 0.42, 0, 1);
+  if (rtProg > 0.01) {
+    const screenPts = ROUTE_GP.map(p => proj(p));
+    const totalSegs = screenPts.length - 1;
+    const f = rtProg * totalSegs;
+    const idx = Math.min(totalSegs - 1, Math.floor(f));
+    const rem = f - idx;
+    const curPts = screenPts.slice(0, idx + 1);
+    const a = screenPts[idx], b = screenPts[idx + 1];
+    const tip = [lerp(a[0], b[0], rem), lerp(a[1], b[1], rem)];
+    curPts.push(tip);
+
+    ctx.save();
+    ctx.shadowColor = 'rgba(244, 200, 96, 0.9)';
+    ctx.shadowBlur = 16;
+    ctx.beginPath();
+    ctx.moveTo(curPts[0][0], curPts[0][1]);
+    for (let i = 1; i < curPts.length; i++) ctx.lineTo(curPts[i][0], curPts[i][1]);
+    ctx.strokeStyle = '#f4c860';
+    ctx.lineWidth = 5.5;
+    ctx.lineCap = 'round';
+    ctx.setLineDash([16, 10]);
+    ctx.stroke();
+    ctx.setLineDash([]);
+    // Glowing head dot
+    ctx.beginPath();
+    ctx.arc(tip[0], tip[1], 7, 0, Math.PI * 2);
+    ctx.fillStyle = '#ffffff';
+    ctx.fill();
+    ctx.restore();
+  }
+
+  // 8. Cities + radar pulse rings + crisp labels (ALL inside same Canvas = ZERO jitter!)
+  for (const c of CITIES) {
+    const p = clamp((t - c.appear) / 0.10, 0, 1);
+    if (p <= 0) continue;
+    const [x, y] = proj([c.lon, c.lat]);
+    ctx.save();
+    ctx.globalAlpha = p;
+    // Radar pulse ring
+    const ringT = (t * 2.5 + c.appear) % 1;
+    ctx.beginPath();
+    ctx.arc(x, y, 8 + ringT * 28, 0, Math.PI * 2);
+    ctx.strokeStyle = c.color;
+    ctx.globalAlpha = p * (1 - ringT) * 0.75;
+    ctx.lineWidth = 2.5;
+    ctx.stroke();
+    // Core dot
+    ctx.globalAlpha = p;
+    ctx.beginPath();
+    ctx.arc(x, y, 7, 0, Math.PI * 2);
+    ctx.fillStyle = c.color;
+    ctx.fill();
+    ctx.strokeStyle = '#060e18';
+    ctx.lineWidth = 2.5;
+    ctx.stroke();
+    // Pill label
+    ctx.font = '800 20px Inter, sans-serif';
+    const tw = ctx.measureText(c.name).width;
+    const lx = x + c.dx, ly = y + c.dy;
+    ctx.fillStyle = 'rgba(6, 14, 24, 0.88)';
+    ctx.strokeStyle = c.color;
+    ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    ctx.roundRect(lx - 10, ly - 22, tw + 20, 32, 6);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = '#ffffff';
+    ctx.fillText(c.name, lx, ly);
+    ctx.restore();
+  }
+
+  // 9. Cinematic vignette
+  const vig = ctx.createRadialGradient(W/2, H/2, H*0.36, W/2, H/2, W*0.65);
+  vig.addColorStop(0, 'rgba(0,0,0,0)');
+  vig.addColorStop(1, 'rgba(3,8,15,0.68)');
+  ctx.fillStyle = vig;
+  ctx.fillRect(0, 0, W, H);
+
+  // 10. Editorial HUD (top-left, drawn in Canvas = 100% locked)
+  ctx.save();
+  ctx.fillStyle = 'rgba(6, 14, 24, 0.86)';
+  ctx.beginPath(); ctx.roundRect(64, 56, 760, 152, 12); ctx.fill();
+  ctx.fillStyle = '#f4c860';
+  ctx.fillRect(64, 56, 6, 152);
+  ctx.font = '800 18px Inter, sans-serif';
+  ctx.fillStyle = '#f4c860';
+  ctx.fillText('SIGLOS VII–VIII · DEMO MOTOR VECTORIAL 1080P', 92, 94);
+  ctx.font = '800 46px Cinzel, serif';
+  ctx.fillStyle = '#ffffff';
+  ctx.fillText('EL CERCO DEL MAR ROJO', 92, 146);
+  ctx.font = '500 22px Inter, sans-serif';
+  ctx.fillStyle = '#dbeafe';
+  ctx.fillText('Fronteras reales, cero temblor y nitidez total sin GPU.', 92, 186);
+  ctx.restore();
+};
+</script>
+</body>
+</html>

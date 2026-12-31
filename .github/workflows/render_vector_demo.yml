@@ -1,0 +1,32 @@
+name: Render Aksum Vector Demo (1080p 10s)
+
+on:
+  workflow_dispatch:
+
+jobs:
+  render-demo:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Install Selenium and FFmpeg
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq ffmpeg
+          pip install --quiet selenium
+
+      - name: Render 10s Vector Demo (1080p@30fps)
+        run: python3 render_vector_demo.py
+
+      - name: Upload 1080p MP4 Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: aksum-vector-demo-1080p
+          path: vector_demo_out/aksum_vector_demo_1080p.mp4
+          retention-days: 14
